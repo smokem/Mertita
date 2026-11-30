@@ -1,0 +1,21 @@
+# Stub from the deployment skeleton. The gateway image is not built in this slice.
+services:
+  falkordb:
+    image: falkordb/falkordb:latest
+    ports: ["6379:6379"]
+    volumes: ["./data/falkordb:/data"]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes: ["./data/qdrant:/qdrant/storage"]
+
+  gateway:
+    build: ./gateway
+    ports: ["8000:8000"]
+    environment:
+      - FALKORDB_URI=redis://falkordb:6379
+      - QDRANT_URL=http://qdrant:6333
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GATEWAY_AUTH_TOKEN=${GATEWAY_AUTH_TOKEN}
+    depends_on: [falkordb, qdrant]

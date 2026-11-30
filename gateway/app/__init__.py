@@ -1,0 +1,1 @@
+"""Memory Gateway application package."""

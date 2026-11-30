@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mémoire hybride pour Claude — Document d'implémentation</title>
+<style>
+  :root {
+    --ink: #1c2430;
+    --ink-soft: #4a5568;
+    --accent: #0f4c5c;      /* bleu-vert profond */
+    --accent-soft: #e6eef0;
+    --rule: #cbd5e0;
+    --code-bg: #f5f7f9;
+    --warn: #8a4b08;
+    --warn-bg: #fdf3e7;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    color: var(--ink);
+    line-height: 1.55;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 2.5rem 2rem 4rem;
+    background: #fff;
+  }
+  h1, h2, h3, h4, .eyebrow, .toc, table, .badge {
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  }
+  .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    font-size: 0.72rem;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 0.4rem;
+  }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 0.3rem; font-weight: 700; }
+  .subtitle { color: var(--ink-soft); font-style: italic; margin: 0 0 1.2rem; }
+  .meta { font-size: 0.85rem; color: var(--ink-soft); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 0.5rem 0; margin-bottom: 2rem; font-family: 'Segoe UI', Arial, sans-serif; }
+  h2 {
+    font-size: 1.25rem; font-weight: 700; color: var(--accent);
+    margin: 2.6rem 0 0.8rem; padding-top: 0.8rem;
+    border-top: 2px solid var(--accent);
+  }
+  h2 .num { opacity: 0.55; margin-right: 0.5rem; }
+  h3 { font-size: 1.02rem; font-weight: 700; margin: 1.6rem 0 0.5rem; }
+  h4 { font-size: 0.92rem; font-weight: 700; margin: 1.2rem 0 0.4rem; color: var(--ink-soft); }
+  p { margin: 0.6rem 0; }
+  ul, ol { margin: 0.6rem 0; padding-left: 1.4rem; }
+  li { margin: 0.35rem 0; }
+  strong { font-weight: 700; }
+  code {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.85em; background: var(--code-bg);
+    padding: 0.1em 0.35em; border-radius: 3px;
+  }
+  pre {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.78rem; line-height: 1.45;
+    background: var(--code-bg); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    padding: 0.9rem 1rem; overflow-x: auto; border-radius: 4px;
+  }
+  pre code { background: none; padding: 0; }
+  table {
+    width: 100%; border-collapse: collapse; font-size: 0.85rem;
+    margin: 0.9rem 0;
+  }
+  th {
+    text-align: left; background: var(--accent); color: #fff;
+    padding: 0.5rem 0.6rem; font-weight: 600;
+  }
+  td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  .box {
+    background: var(--accent-soft); border-left: 3px solid var(--accent);
+    padding: 0.8rem 1rem; margin: 1rem 0; border-radius: 0 4px 4px 0;
+  }
+  .box.warn { background: var(--warn-bg); border-left-color: var(--warn); }
+  .box .label {
+    font-family: 'Segoe UI', Arial, sans-serif; font-size: 0.72rem;
+    text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;
+    color: var(--accent); display: block; margin-bottom: 0.3rem;
+  }
+  .box.warn .label { color: var(--warn); }
+  .toc { font-size: 0.9rem; column-count: 2; column-gap: 2rem; margin: 1rem 0 0; }
+  .toc ol { margin: 0; padding-left: 1.2rem; }
+  .toc li { margin: 0.25rem 0; break-inside: avoid; }
+  .diagram {
+    font-family: Consolas, monospace; font-size: 0.72rem; line-height: 1.35;
+    background: #fff; border: 1px solid var(--rule); padding: 1rem;
+    overflow-x: auto; white-space: pre; border-radius: 4px;
+  }
+  .descriptif, .analytique {
+    font-family: 'Segoe UI', Arial, sans-serif; font-size: 0.68rem;
+    text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;
+    padding: 0.15rem 0.5rem; border-radius: 3px; display: inline-block; margin-bottom: 0.4rem;
+  }
+  .descriptif { background: #eef2f7; color: #3d4a5c; }
+  .analytique { background: #f0eae2; color: #6b5535; }
+  @media print {
+    body { max-width: none; padding: 0; font-size: 10.5pt; }
+    h2 { break-after: avoid; page-break-after: avoid; }
+    h3, h4 { break-after: avoid; }
+    pre, table, .box, .diagram { break-inside: avoid; page-break-inside: avoid; }
+    .pagebreak { break-before: page; page-break-before: always; }
+    a { color: var(--ink); text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="eyebrow">Agile 4UX — Architecture &amp; IA</div>
+<h1>Mémoire hybride pour Claude</h1>
+<p class="subtitle">Document d'implémentation — Memory Gateway MCP unifié, briques prêtes à l'emploi et routeur à trois niveaux</p>
+<div class="meta">Version 1.0 &nbsp;·&nbsp; Août 2026 &nbsp;·&nbsp; Statut : spécification pour implémentation &nbsp;·&nbsp; Confidentiel — usage interne</div>
+
+<h2 style="margin-top:0; border-top:none; padding-top:0;">Sommaire</h2>
+<nav class="toc">
+<ol>
+  <li>Objectif et exigences</li>
+  <li>Fondations : les briques existantes</li>
+  <li>Architecture cible</li>
+  <li>Les deux mémoires : factuelle et documentaire</li>
+  <li>Le routeur à trois niveaux</li>
+  <li>Spécification des outils MCP</li>
+  <li>Modèle de provenance</li>
+  <li>Interface d'ingestion de l'entrepôt</li>
+  <li>Gestion du contexte et budget de tokens</li>
+  <li>Stack technique et déploiement</li>
+  <li>Feuille de route</li>
+  <li>Risques et points de vigilance</li>
+</ol>
+</nav>
+
+<h2><span class="num">1</span>Objectif et exigences</h2>
+<span class="descriptif">Descriptif</span>
+<p>Le système dote Claude d'une mémoire persistante externe, interrogée et alimentée via le protocole MCP (Model Context Protocol). Il combine deux paradigmes de mémorisation — recherche vectorielle (RAG) et graphe de connaissances (Graph RAG) — derrière une couche d'abstraction unique, le <strong>Memory Gateway</strong>, qui décide à chaque requête de la stratégie de récupération adéquate.</p>
+<p>Exigences retenues, issues du cahier des charges initial :</p>
+<ul>
+  <li><strong>Abstraction unifiée</strong> : Claude appelle une interface mémoire unique, sans connaître la multiplicité des sources sous-jacentes.</li>
+  <li><strong>Routage intelligent</strong> : la bonne mémoire est sollicitée à chaque fois ; les deux le sont en redondance quand c'est pertinent.</li>
+  <li><strong>Multi-LLM</strong> : des modèles différents peuvent être employés selon les rôles (classification, extraction, synthèse).</li>
+  <li><strong>Contexte optimal</strong> : gestion fine et flexible de ce qui entre dans la fenêtre de contexte de Claude.</li>
+  <li><strong>Compromis tokens / intelligence</strong> : l'intelligence prime, mais le coût par requête reste maîtrisé — les mécanismes lourds ne se déclenchent que lorsqu'ils sont justifiés (~10-15&nbsp;% des cas).</li>
+  <li><strong>Entrepôt administrable</strong> : interface d'ajout de documents et de saisies manuelles.</li>
+  <li><strong>Écriture tracée</strong> : Claude peut stocker des informations, avec une provenance explicite indiquant que la mémorisation est sa décision.</li>
+</ul>
+<span class="analytique">Analytique</span>
+<p>Le scénario retenu (Gateway unifié + briques prêtes à l'emploi + routeur à trois niveaux avec escalade agentique sélective) répond à la tension centrale du cahier des charges : ne payer le coût du raisonnement multi-agents que là où il apporte réellement de l'intelligence. Le reste du document déroule cette architecture de façon progressive : d'abord ce qui existe déjà (section 2), puis comment l'assembler (sections 3-5), enfin comment l'exploiter et le déployer (sections 6-12).</p>
+
+<h2><span class="num">2</span>Fondations : les briques existantes</h2>
+<span class="descriptif">Descriptif</span>
+<p>Trois briques open source couvrent l'essentiel du besoin. Le développement spécifique se concentre sur ce qu'aucune d'elles ne fournit : le routeur, la fusion inter-mémoires et l'interface d'administration.</p>
+
+<h3>2.1 Graphiti (Zep) — mémoire graphe temporelle</h3>
+<ul>
+  <li>Framework open source de graphe de connaissances <strong>bi-temporel</strong> : chaque fait (arête) porte sa période de validité (<code>valid_from</code>, <code>valid_until</code>) et sa date d'ingestion. Un fait contredit est <em>invalidé</em>, pas supprimé — l'historique est préservé.</li>
+  <li>Recherche <strong>hybride native</strong> : similarité vectorielle + plein texte (BM25) + traversée de graphe, fusionnées en une réponse classée, sans appel LLM au moment de la requête.</li>
+  <li>Modèle de données : <em>Episodes</em> (données brutes ingérées — texte, JSON, messages), <em>Entités</em> (nœuds avec résumés évolutifs), <em>Faits</em> (arêtes typées). Chaque fait dérivé est traçable vers son épisode source.</li>
+  <li>Ontologie personnalisable par modèles Pydantic (types d'entités et de relations propres au domaine).</li>
+  <li>Base de graphe : <strong>FalkorDB</strong> (retenue ici) — open source, gratuite, base par défaut de Graphiti depuis la v1.0 du serveur MCP. Un seul conteneur Docker léger, démarrage rapide, aucune configuration à surcharger. Neo4j (édition Community, gratuite également) reste une alternative pleinement supportée si l'écosystème de visualisation de graphe devient un besoin ; Amazon Neptune est supporté pour un éventuel passage cloud managé.</li>
+  <li>Serveur MCP officiel en version 1.0 ; configuration par fichier YAML.</li>
+  <li>Fournisseurs LLM supportés : OpenAI, Anthropic, Gemini, Groq, Azure. Embeddings : OpenAI, Voyage, Sentence Transformers, Gemini.</li>
+</ul>
+
+<h3>2.2 Qdrant — base vectorielle documentaire</h3>
+<ul>
+  <li>Base vectorielle open source, auto-hébergeable en Docker, API REST/gRPC simple.</li>
+  <li>Filtrage par métadonnées (payload) performant : indispensable pour restreindre une recherche par client, projet, date ou type de document.</li>
+  <li>Supporte la recherche hybride dense + sparse (BM25/SPLADE) si besoin ultérieur.</li>
+</ul>
+
+<h3>2.3 MCP — protocole de connexion à Claude</h3>
+<ul>
+  <li>Standard ouvert d'Anthropic pour connecter Claude (Desktop, claude.ai, Claude Code, API) à des outils externes.</li>
+  <li>Transport <code>stdio</code> (local) ou <code>HTTP streamable</code> (distant). Le Gateway sera exposé en HTTP pour être accessible depuis plusieurs clients.</li>
+</ul>
+
+<span class="analytique">Analytique</span>
+<p>Le choix de Graphiti plutôt qu'un Graph RAG développé à la main repose sur deux constats. D'une part, l'invalidation temporelle des faits obsolètes est un problème difficile (détection de contradiction, préservation de l'historique) que Graphiti résout en production. D'autre part, sa recherche hybride native supprime le besoin d'orchestrer soi-même la fusion vecteur + graphe <em>pour les faits</em> : le routeur peut donc rester léger. La conséquence architecturale est importante — le niveau «&nbsp;hybride&nbsp;» du routeur (section 5) consiste surtout à fusionner Graphiti avec la mémoire <em>documentaire</em> (Qdrant), et non à réimplémenter ce que Graphiti fait déjà en interne.</p>
+<div class="box warn">
+<span class="label">Point de vigilance</span>
+Graphiti utilise un LLM à l'<strong>ingestion</strong> (extraction d'entités et de relations), pas à la requête. Le coût en tokens se concentre donc au moment de l'écriture — prévisible et optimisable par lots — et non à la lecture, ce qui sert directement l'exigence de sobriété par requête.
+</div>
+
+<div class="pagebreak"></div>
+<h2><span class="num">3</span>Architecture cible</h2>
+<span class="descriptif">Descriptif</span>
+<p>Le Memory Gateway est un service unique (FastAPI, Python) qui expose <strong>un seul serveur MCP</strong> à Claude et orchestre en interne les deux mémoires. Claude ne voit jamais Graphiti ni Qdrant directement : l'abstraction est totale.</p>
+
+<div class="diagram">
+┌────────────────────────────────────────────────────────────────┐
+│  CLIENTS CLAUDE (claude.ai · Claude Desktop · Claude Code · API)│
+└──────────────────────────┬─────────────────────────────────────┘
+                           │  MCP (HTTP streamable)
+                           ▼
+┌────────────────────────────────────────────────────────────────┐
+│                      MEMORY GATEWAY (FastAPI)                   │
+│                                                                 │
+│  Outils MCP : memory_search · memory_store · memory_explore     │
+│               memory_status                                     │
+│  ┌──────────┐  ┌───────────────┐  ┌──────────┐  ┌────────────┐  │
+│  │ ROUTEUR  │→ │ FUSION        │→ │ BUDGET   │  │ PROVENANCE │  │
+│  │ 3 niveaux│  │ RRF + rerank  │  │ contexte │  │ (écritures)│  │
+│  └────┬─────┘  └──────┬────────┘  └──────────┘  └─────┬──────┘  │
+│       │               │                                │        │
+│  ┌────▼───────────────▼────┐   ┌──────────────────────▼─────┐  │
+│  │ Niveau 3 : boucle       │   │ Pipeline d'ingestion       │  │
+│  │ agentique (10-15 %)     │   │ (chunking + extraction)    │  │
+│  └────┬────────────────────┘   └──────┬──────────┬──────────┘  │
+└───────┼───────────────────────────────┼──────────┼─────────────┘
+        │                               │          │
+   ┌────▼─────────┐              ┌──────▼───┐  ┌───▼────────────┐
+   │ Graphiti     │              │ Qdrant   │  │ Stockage brut  │
+   │ (lib Python) │              │ (Docker) │  │ (fichiers +    │
+   │  sur         │              │ mémoire  │  │  SQLite méta)  │
+   │ FalkorDB     │              │ document.│  └────────────────┘
+   │ (Docker)     │              └──────────┘
+   │ mémoire      │                    ▲
+   │ factuelle    │                    │
+   └──────────────┘         ┌──────────┴───────────┐
+                            │ INTERFACE D'INGESTION │
+                            │ (web : upload, saisie │
+                            │  manuelle, suivi)     │
+                            └──────────────────────┘
+</div>
+
+<span class="analytique">Analytique</span>
+<p>Deux décisions structurantes méritent justification :</p>
+<ul>
+  <li><strong>Graphiti est intégré comme bibliothèque Python dans le Gateway</strong>, et non déployé comme serveur MCP séparé. Exposer à Claude deux serveurs MCP (Graphiti + un serveur vectoriel) reviendrait à lui déléguer le routage — exactement ce que la couche d'abstraction doit éviter. Un seul point d'entrée garantit que la logique de routage, la fusion et le budget de contexte s'appliquent systématiquement.</li>
+  <li><strong>Le stockage brut est conservé</strong> (fichiers originaux + base SQLite de métadonnées). Les mémoires vectorielle et graphe sont des <em>index dérivés</em> : ils peuvent être reconstruits, enrichis ou migrés sans perte si les sources brutes existent. C'est aussi le prérequis d'une provenance vérifiable.</li>
+</ul>
+
+<h2><span class="num">4</span>Les deux mémoires : factuelle et documentaire</h2>
+<span class="descriptif">Descriptif</span>
+<p>La séparation ne se fait pas par technologie («&nbsp;vecteur vs graphe&nbsp;») mais par <strong>nature de l'information</strong>.</p>
+<table>
+<tr><th></th><th>Mémoire factuelle / relationnelle</th><th>Mémoire documentaire</th></tr>
+<tr><td><strong>Moteur</strong></td><td>Graphiti sur FalkorDB</td><td>Qdrant</td></tr>
+<tr><td><strong>Contenu</strong></td><td>Entités (personnes, clients, projets, concepts), relations typées, préférences, décisions, événements datés</td><td>Documents longs : rapports, livrables, contrats, notes, PDF — découpés en chunks</td></tr>
+<tr><td><strong>Unité</strong></td><td>Fait (triplet typé, borné dans le temps)</td><td>Chunk (300-800 tokens) + métadonnées</td></tr>
+<tr><td><strong>Questions servies</strong></td><td>« Qui ? Quoi ? Quand ? Quel lien ? Qu'a-t-on décidé ? »</td><td>« Que dit le document X sur Y ? Retrouve le passage où… »</td></tr>
+<tr><td><strong>Temporalité</strong></td><td>Bi-temporelle, invalidation des faits obsolètes</td><td>Versionnement par document (métadonnée <code>version</code>, <code>superseded_by</code>)</td></tr>
+<tr><td><strong>Coût LLM</strong></td><td>À l'ingestion (extraction)</td><td>Embeddings uniquement (très faible)</td></tr>
+</table>
+<p>Un même document alimente souvent <em>les deux</em> : un compte rendu de réunion est chunké vers Qdrant (texte intégral retrouvable) <em>et</em> ingéré comme épisode Graphiti (les décisions et relations qu'il contient deviennent des faits requêtables). Le lien épisode ↔ document source est conservé dans les métadonnées.</p>
+<span class="analytique">Analytique</span>
+<p>Cette division par nature résout élégamment la question de la redondance posée au cahier des charges : la redondance n'est pas une duplication aveugle mais une <em>double indexation complémentaire</em> — le graphe répond vite et précisément sur les faits, le vectoriel garantit qu'aucune nuance du texte source n'est perdue. Quand les deux sont interrogés (niveau 2), leurs résultats se valident mutuellement.</p>
+
+<div class="pagebreak"></div>
+<h2><span class="num">5</span>Le routeur à trois niveaux</h2>
+<span class="descriptif">Descriptif</span>
+<p>Chaque appel à <code>memory_search</code> traverse le routeur, qui classe la requête et choisit la stratégie. La classification combine des <strong>règles rapides</strong> (motifs, filtres explicites, longueur) et un <strong>LLM économique</strong> (Claude Haiku, ~100 tokens par classification) lorsque les règles ne tranchent pas.</p>
+
+<h3>Niveau 1 — Simple (~60-70 % des requêtes)</h3>
+<ul>
+  <li><strong>Déclencheur</strong> : question factuelle ciblée (« quel est le statut du projet X ? », « qui est le contact chez ce client ? ») ou recherche documentaire explicite (« retrouve le passage du rapport sur… »).</li>
+  <li><strong>Action</strong> : une seule mémoire interrogée. Graphiti pour les faits (sa recherche hybride interne — vecteur + BM25 + graphe — suffit), Qdrant pour le documentaire.</li>
+  <li><strong>Coût</strong> : zéro appel LLM côté Gateway (hors classification) ; latence &lt; 500 ms.</li>
+</ul>
+
+<h3>Niveau 2 — Hybride (~20-25 %)</h3>
+<ul>
+  <li><strong>Déclencheur</strong> : question mêlant faits et contenu (« résume ce qu'on sait du client X et ce que disent nos livrables »), ou ambiguïté sur la mémoire pertinente.</li>
+  <li><strong>Action</strong> : interrogation <em>parallèle</em> des deux mémoires → fusion par <strong>Reciprocal Rank Fusion (RRF)</strong> → re-ranking par cross-encoder local (ex. <code>bge-reranker-v2-m3</code>, gratuit, sans appel API) → application du budget de contexte.</li>
+  <li><strong>Coût</strong> : toujours zéro appel LLM de génération ; latence 1-2 s.</li>
+</ul>
+
+<h3>Niveau 3 — Agentique (~10-15 %)</h3>
+<ul>
+  <li><strong>Déclencheurs a priori</strong> : question multi-sauts (« quelles décisions prises avec le client X contredisent ce qu'on a livré au client Y ? »), comparaison temporelle, synthèse transversale.</li>
+  <li><strong>Déclencheurs a posteriori (escalade automatique)</strong> : les niveaux 1-2 remontent des signaux de confiance — couverture faible (moins de N résultats au-dessus du seuil de score), contradiction détectée entre sources, entité mentionnée dans la requête absente du graphe. Si les signaux sont mauvais, le Gateway escalade sans intervention.</li>
+  <li><strong>Action</strong> : boucle agentique bornée (max 4 itérations) — <em>décomposition</em> de la question en sous-requêtes → exécution ciblée (recherches Graphiti, requêtes Cypher structurées, recherches vectorielles filtrées) → <em>critique</em> (les résultats couvrent-ils la question ? faut-il une itération de plus ?) → <em>synthèse</em> compacte remise à Claude.</li>
+</ul>
+
+<h4>Attribution des modèles par rôle</h4>
+<table>
+<tr><th>Rôle</th><th>Modèle recommandé</th><th>Justification</th></tr>
+<tr><td>Classification de requête (routeur)</td><td>Claude Haiku</td><td>Tâche courte et répétitive ; coût minimal</td></tr>
+<tr><td>Extraction entités/relations (ingestion Graphiti)</td><td>Claude Sonnet</td><td>La qualité du graphe en dépend ; coût concentré à l'écriture, optimisable par lots (Batch API : −50 %)</td></tr>
+<tr><td>Re-ranking niveau 2</td><td>Cross-encoder local (bge-reranker)</td><td>Gratuit, rapide, pas d'API</td></tr>
+<tr><td>Décomposition + critique (niveau 3)</td><td>Claude Sonnet</td><td>Raisonnement requis, volume faible (10-15 % des requêtes)</td></tr>
+<tr><td>Synthèse finale niveau 3</td><td>Claude Sonnet</td><td>Compacité et fidélité de la synthèse</td></tr>
+<tr><td>Embeddings</td><td>Voyage AI ou Sentence Transformers (local)</td><td>Local = gratuit ; Voyage si qualité multilingue FR/AR prioritaire</td></tr>
+</table>
+
+<span class="analytique">Analytique</span>
+<p>L'escalade <em>a posteriori</em> sur signaux de confiance est le raffinement le plus important par rapport à un routeur purement classificateur : un classifieur devine la complexité avant d'avoir vu les données, alors que les signaux de couverture mesurent l'insuffisance réelle des résultats. Le compromis tokens/intelligence est ainsi auto-régulé — le système ne « paie » le niveau 3 que lorsque les niveaux inférieurs ont démontré leur insuffisance, et l'intelligence maximale reste disponible pour chaque requête qui la justifie.</p>
+
+<div class="pagebreak"></div>
+<h2><span class="num">6</span>Spécification des outils MCP</h2>
+<span class="descriptif">Descriptif</span>
+<p>Le Gateway expose volontairement <strong>peu d'outils</strong> (quatre), avec des descriptions soignées : c'est ce que Claude lit pour décider quand appeler la mémoire. Les paramètres avancés sont optionnels — l'appel le plus simple reste <code>memory_search(query)</code>.</p>
+
+<h3>memory_search</h3>
+<pre><code>{
+  "query":        "string — question ou sujet en langage naturel (requis)",
+  "mode":         "auto | facts | documents | deep   (défaut : auto → routeur)",
+  "filters":      { "client": "...", "project": "...", "date_from": "...", "date_to": "..." },
+  "max_tokens":   "int — budget maximal du résultat (défaut : 1500)"
+}
+→ Retour : liste de résultats { content, source_type (fact|chunk),
+   score, provenance { origin_doc, author, date } } + champ "confidence"
+   (high|medium|low) + "strategy_used" (L1-facts|L1-docs|L2-hybrid|L3-agentic)</code></pre>
+
+<h3>memory_store</h3>
+<pre><code>{
+  "content":      "string — information à mémoriser (requis)",
+  "kind":         "fact | note | decision | preference   (défaut : fact)",
+  "context":      "string — pourquoi cette mémorisation (requis si author=claude)",
+  "entities":     ["optionnel — entités concernées pour guider l'extraction"],
+  "author":       "claude | user   (défaut : claude)"
+}
+→ Retour : { episode_id, extracted_facts_count, status }</code></pre>
+
+<h3>memory_explore</h3>
+<pre><code>{
+  "entity": "string — nom d'une entité (client, projet, personne…)",
+  "depth":  "int 1-2 — profondeur de voisinage (défaut : 1)"
+}
+→ Retour : résumé de l'entité + faits directs + entités voisines.
+   Usage : navigation exploratoire (« que sait-on autour de X ? »)</code></pre>
+
+<h3>memory_status</h3>
+<pre><code>→ Retour : volumétrie (entités, faits, documents, chunks),
+   dernières ingestions, santé des services. Sans paramètre.</code></pre>
+
+<span class="analytique">Analytique</span>
+<p>Le champ <code>strategy_used</code> rend le routage <em>observable</em> : Claude (et l'utilisatrice) voit quelle stratégie a servi, ce qui facilite le diagnostic sans exposer la tuyauterie. Le champ <code>confidence</code> permet à Claude de relancer en <code>mode: "deep"</code> quand il juge le premier résultat insuffisant — c'est le seul cas où le client participe au routage, et il reste optionnel.</p>
+
+<h2><span class="num">7</span>Modèle de provenance</h2>
+<span class="descriptif">Descriptif</span>
+<p>Toute écriture porte une provenance obligatoire, stockée dans les métadonnées de l'épisode Graphiti (et propagée aux faits extraits, chacun étant traçable vers son épisode source) :</p>
+<pre><code>{
+  "author":     "claude | user | ingestion",
+  "channel":    "mcp | ui_upload | ui_manual",
+  "timestamp":  "2026-08-10T14:32:00Z",
+  "decision":   "claude_initiative | user_request | pipeline",
+  "context":    "L'utilisatrice a validé le choix du scénario 1 hybridé ;
+                 mémorisé pour les sessions futures.",
+  "session_id": "identifiant de conversation si disponible"
+}</code></pre>
+<ul>
+  <li><code>author=claude</code> + <code>decision=claude_initiative</code> : Claude a jugé utile de mémoriser de lui-même — l'exigence de traçabilité du cahier des charges. Le champ <code>context</code> est alors obligatoire (le Gateway rejette l'écriture sinon).</li>
+  <li>L'interface d'administration (section 8) permet de filtrer l'entrepôt par auteur : voir tout ce que Claude a décidé de retenir, l'auditer, le corriger ou le supprimer.</li>
+  <li>La suppression suit le modèle temporel de Graphiti : un fait supprimé est invalidé (historique conservé), sauf demande de purge définitive via l'interface.</li>
+</ul>
+<span class="analytique">Analytique</span>
+<p>Rendre <code>context</code> obligatoire pour les écritures à l'initiative de Claude a un double effet : auditabilité (on sait toujours <em>pourquoi</em> un souvenir existe) et qualité (forcer la justification décourage les mémorisations triviales qui pollueraient le graphe).</p>
+
+<div class="pagebreak"></div>
+<h2><span class="num">8</span>Interface d'ingestion de l'entrepôt</h2>
+<span class="descriptif">Descriptif</span>
+<p>Application web légère (le Gateway sert aussi cette interface — même service, route <code>/admin</code>), protégée par authentification. Trois fonctions :</p>
+<ul>
+  <li><strong>Dépôt de documents</strong> : PDF, DOCX, TXT, MD. À chaque dépôt : choix des métadonnées (client, projet, type, langue), puis pipeline asynchrone — extraction du texte → chunking → embeddings → Qdrant, et en parallèle ingestion en épisodes Graphiti (par lots via Batch API pour diviser le coût d'extraction par deux). Une file d'attente affiche le statut de traitement de chaque document.</li>
+  <li><strong>Saisie manuelle</strong> : formulaire court (fait, note, décision, préférence + entités concernées). Écrit directement un épisode Graphiti avec <code>author=user</code>, <code>channel=ui_manual</code>.</li>
+  <li><strong>Consultation et audit</strong> : recherche dans l'entrepôt, filtre par auteur/date/client, visualisation des faits d'une entité, correction ou invalidation d'un fait, purge d'un document (retrait des chunks et invalidation des faits dérivés).</li>
+</ul>
+<span class="analytique">Analytique</span>
+<p>Héberger l'interface dans le Gateway (plutôt qu'une application séparée) réduit la surface à maintenir et garantit que l'ingestion passe par le <em>même</em> pipeline que les écritures MCP : une seule implémentation de la provenance, du chunking et de l'extraction — donc pas de divergence possible entre ce que Claude écrit et ce que l'interface écrit.</p>
+
+<h2><span class="num">9</span>Gestion du contexte et budget de tokens</h2>
+<span class="descriptif">Descriptif</span>
+<p>Principes appliqués par le Gateway avant de rendre tout résultat à Claude :</p>
+<ul>
+  <li><strong>Budget par défaut : 1 500 tokens</strong> par réponse de <code>memory_search</code> (paramétrable jusqu'à 4 000). Les résultats sont tronqués par pertinence décroissante, jamais au milieu d'un fait.</li>
+  <li><strong>Faits avant chunks</strong> : un fait Graphiti (une phrase dense) est ~10× plus économe qu'un chunk brut. Le Gateway privilégie les faits et n'inclut les chunks que lorsque le texte source est nécessaire (citation, nuance, demande explicite).</li>
+  <li><strong>Résumés d'entités</strong> : pour <code>memory_explore</code>, le résumé évolutif que Graphiti maintient par entité remplace la liste exhaustive des faits.</li>
+  <li><strong>Déduplication</strong> : après fusion RRF, les contenus redondants entre graphe et vecteurs sont fusionnés (similarité &gt; 0,92) — la redondance sert à la validation croisée, pas à la répétition dans le contexte.</li>
+  <li><strong>Côté coûts d'exploitation</strong> : Batch API (−50 %) pour toute l'ingestion ; prompt caching sur les prompts système du niveau 3 ; modèles locaux (re-ranker, embeddings) partout où la qualité le permet.</li>
+</ul>
+<span class="analytique">Analytique</span>
+<p>Le poste de coût dominant ne sera pas la lecture (niveaux 1-2 : zéro génération LLM) mais l'<em>ingestion initiale</em> du corpus existant. Il est donc recommandé de démarrer avec un périmètre documentaire restreint (un client, un projet) pour calibrer le coût réel d'extraction par page avant l'ingestion massive.</p>
+
+<div class="pagebreak"></div>
+<h2><span class="num">10</span>Stack technique et déploiement</h2>
+<span class="descriptif">Descriptif</span>
+<table>
+<tr><th>Composant</th><th>Choix</th><th>Licence / coût</th></tr>
+<tr><td>Base de graphe</td><td>FalkorDB (Docker)</td><td>Open source, gratuit</td></tr>
+<tr><td>Mémoire factuelle</td><td>Graphiti (bibliothèque Python, intégrée au Gateway)</td><td>Open source (Apache 2.0)</td></tr>
+<tr><td>Base vectorielle</td><td>Qdrant (Docker)</td><td>Open source, gratuit</td></tr>
+<tr><td>Gateway + MCP + admin</td><td>FastAPI + SDK MCP Python (transport HTTP streamable)</td><td>Open source</td></tr>
+<tr><td>Métadonnées &amp; file d'ingestion</td><td>SQLite (puis PostgreSQL si volumétrie)</td><td>Gratuit</td></tr>
+<tr><td>Re-ranker</td><td>bge-reranker-v2-m3 (local)</td><td>Gratuit</td></tr>
+<tr><td>Embeddings</td><td>Sentence Transformers multilingue (local) ou Voyage AI</td><td>Gratuit / API payante</td></tr>
+<tr><td>LLM</td><td>API Anthropic (Haiku, Sonnet) — Batch API pour l'ingestion</td><td>Payant, optimisé</td></tr>
+</table>
+
+<h4>docker-compose (squelette)</h4>
+<pre><code>services:
+  falkordb:
+    image: falkordb/falkordb:latest
+    ports: ["6379:6379"]
+    volumes: ["./data/falkordb:/data"]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes: ["./data/qdrant:/qdrant/storage"]
+
+  gateway:
+    build: ./gateway          # FastAPI + Graphiti + MCP + /admin
+    ports: ["8000:8000"]
+    environment:
+      - FALKORDB_URI=redis://falkordb:6379
+      - QDRANT_URL=http://qdrant:6333
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GATEWAY_AUTH_TOKEN=${GATEWAY_AUTH_TOKEN}
+    depends_on: [falkordb, qdrant]</code></pre>
+
+<h4>Connexion côté Claude</h4>
+<pre><code>// Claude Desktop / clients MCP — un seul serveur déclaré :
+{
+  "mcpServers": {
+    "memoire": {
+      "transport": "http",
+      "url": "https://&lt;hôte&gt;:8000/mcp/",
+      "headers": { "Authorization": "Bearer ${GATEWAY_AUTH_TOKEN}" }
+    }
+  }
+}</code></pre>
+<p>Sur claude.ai, le Gateway s'ajoute comme connecteur personnalisé (URL distante) ; l'hébergement doit alors être accessible en HTTPS (VPS léger ou tunnel type Cloudflare pour les tests).</p>
+
+<h2><span class="num">11</span>Feuille de route</h2>
+<table>
+<tr><th>Phase</th><th>Contenu</th><th>Critère de sortie</th><th>Durée indicative</th></tr>
+<tr><td><strong>0 — Socle</strong></td><td>docker-compose opérationnel (FalkorDB, Qdrant, squelette Gateway) ; serveur MCP « hello world » connecté à Claude Desktop</td><td>Claude appelle un outil du Gateway avec succès</td><td>2-3 jours</td></tr>
+<tr><td><strong>1 — Mémoire factuelle</strong></td><td>Intégration Graphiti ; <code>memory_store</code> + <code>memory_search</code> niveau 1 (faits) ; provenance</td><td>Claude mémorise et retrouve des faits entre deux sessions, provenance visible</td><td>1 semaine</td></tr>
+<tr><td><strong>2 — Mémoire documentaire</strong></td><td>Pipeline chunking/embeddings vers Qdrant ; recherche documentaire niveau 1 ; double indexation des documents</td><td>Un PDF déposé est retrouvable par passage et par faits</td><td>1 semaine</td></tr>
+<tr><td><strong>3 — Routeur + fusion</strong></td><td>Classification règles + Haiku ; niveau 2 (RRF + re-ranker) ; signaux de confiance</td><td><code>strategy_used</code> correct sur un jeu de 30 requêtes tests</td><td>1 semaine</td></tr>
+<tr><td><strong>4 — Niveau 3 agentique</strong></td><td>Boucle décomposition/critique/synthèse bornée ; escalade automatique</td><td>Questions multi-sauts résolues ; taux d'escalade mesuré ≈ 10-15 %</td><td>1-2 semaines</td></tr>
+<tr><td><strong>5 — Interface d'ingestion</strong></td><td>Routes /admin : dépôt, saisie manuelle, audit, purge ; file de traitement ; Batch API</td><td>Ingestion d'un corpus pilote de bout en bout par l'interface</td><td>1-2 semaines</td></tr>
+<tr><td><strong>6 — Calibrage</strong></td><td>Jeu d'évaluation (50-100 questions/réponses attendues) ; réglage seuils, budgets, prompts ; mesure coût/requête</td><td>Précision et coût documentés ; seuils gelés en configuration</td><td>continu</td></tr>
+</table>
+
+<h2><span class="num">12</span>Risques et points de vigilance</h2>
+<table>
+<tr><th>Risque</th><th>Impact</th><th>Mitigation</th></tr>
+<tr><td>Qualité d'extraction (graphe pollué : entités dupliquées, faits erronés)</td><td>Réponses fausses avec assurance</td><td>Ontologie Pydantic stricte dès la phase 1 ; audit régulier via /admin ; Sonnet (pas un modèle plus faible) à l'extraction</td></tr>
+<tr><td>Coût d'ingestion du corpus historique</td><td>Dépassement de budget</td><td>Périmètre pilote d'abord ; Batch API ; mesure du coût/page avant ingestion massive</td></tr>
+<tr><td>Latence du niveau 3</td><td>Expérience dégradée</td><td>Boucle bornée (4 itérations) ; timeout global 60 s ; message de progression via le champ statut</td></tr>
+<tr><td>Sécurité du serveur MCP exposé en HTTP</td><td>Fuite de données internes</td><td>Jeton Bearer obligatoire ; HTTPS ; pas d'exposition publique sans reverse proxy ; données clients sensibles anonymisables à l'ingestion</td></tr>
+<tr><td>Évolution des dépendances open source (Graphiti, SDK MCP)</td><td>Rupture de compatibilité</td><td>Versions épinglées (lockfile) ; montées de version testées sur environnement séparé</td></tr>
+<tr><td>Multilinguisme FR / AR / EN du corpus</td><td>Rappel dégradé</td><td>Embeddings multilingues (bge-m3 ou Voyage) ; tests de rappel dans les trois langues dès la phase 2</td></tr>
+</table>
+
+<p style="margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--rule); font-size:0.85rem; color:var(--ink-soft);">Fin du document. Les sections 6 (schémas d'outils) et 10 (déploiement) sont directement exploitables comme spécifications d'implémentation ; les seuils chiffrés (budgets, taux, similarité 0,92, itérations) sont des valeurs initiales à ajuster en phase 6.</p>
+
+</body>
+</html>
